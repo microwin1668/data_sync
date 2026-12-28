@@ -237,6 +237,7 @@ export async function executeSyncImportStream(
 
     let totalSuccess = 0, totalErrors = 0;
     let totalImported = 0;
+    let appendMode = false;
     const allFailedRecords: { data: Record<string, any>; reason: string }[] = [];
 
     for (let page = 1; page <= maxPage; page++) {
@@ -247,7 +248,7 @@ export async function executeSyncImportStream(
         if (allFailedRecords.length > 0) {
           logFilename = saveFailedRecords(syncCfg.target_table, allFailedRecords);
         }
-        onProgress('cancelled', { imported: totalImported, success: totalSuccess, error: totalErrors, failedRecords: allFailedRecords.slice(0, 200), logFilename: logFilename });
+        onProgress('cancelled', { imported: totalImported, success: totalSuccess, error: totalErrors, failedRecords: allFailedRecords.slice(0, 200), logFilename: logFilename, appendMode: appendMode });
         await pool.end();
         return;
       }
@@ -268,6 +269,7 @@ export async function executeSyncImportStream(
         totalErrors += result.error;
         totalImported += result.success + result.error;
         allFailedRecords.push(...result.failedRecords);
+        appendMode = result.appendMode;
 
         onProgress('progress', {
           page, maxPage, total,
@@ -301,6 +303,7 @@ export async function executeSyncImportStream(
       failedCount: allFailedRecords.length,
       failedRecords: allFailedRecords.slice(0, 200),
       logFilename: logFilename,
+      appendMode: appendMode,
     });
   } catch (err: any) {
     onProgress('error', { message: err.message || String(err) });
@@ -344,6 +347,7 @@ export async function executeSyncImport(syncConfigId: number) {
     });
 
     let totalSuccess = 0, totalErrors = 0;
+    let appendMode = false;
     const allErrors: string[] = [];
 
     for (let page = 1; page <= maxPage; page++) {
@@ -363,6 +367,7 @@ export async function executeSyncImport(syncConfigId: number) {
         totalSuccess += result.success;
         totalErrors += result.error;
         allErrors.push(...result.errors);
+        appendMode = result.appendMode;
       } catch (e: any) {
         totalErrors += 1;
         if (allErrors.length < 5) allErrors.push('第 ' + page + ' 页请求失败: ' + (e.message || String(e)));
@@ -371,12 +376,14 @@ export async function executeSyncImport(syncConfigId: number) {
 
     await pool.end();
 
-    const msg = '导入完成: ' + totalSuccess + ' 成功, ' + totalErrors + ' 失败';
+    const msg = '导入完成: ' + totalSuccess + ' 成功, ' + totalErrors + ' 失败' +
+      (appendMode ? '\n提示: 未勾选主键, 本次为追加写入, 重复执行会重复插入数据' : '');
     return {
       success: true,
       message: allErrors.length > 0 ? msg + '\n\n错误详情:\n' + allErrors.join('\n') : msg,
       stats: { total: totalSuccess + totalErrors, success: totalSuccess, error: totalErrors },
       errors: allErrors,
+      appendMode: appendMode,
     };
   } catch (err: any) {
     return { success: false, message: err.message || String(err) };
@@ -484,34 +491,33 @@ function transformerFunc(val: any, t: { methods: string; value?: string; mapping
 async function upsertRecords(
   pool: Pool, tableName: string, pk: string,
   records: any[], importSettings: ImportSetting[]
-): Promise<{ success: number; error: number; errors: string[]; failedRecords: { data: Record<string, any>; reason: string }[] }> {
+): Promise<{ success: number; error: number; errors: string[]; appendMode: boolean; failedRecords: { data: Record<string, any>; reason: string }[] }> {
   const colNames = importSettings.map(s => s.distField);
-  const pkFields = importSettings.filter(s => s.isPk).map(s => s.distField);
-  const pkClause = pkFields.length > 0 ? pkFields.map(f => '"' + f + '"').join(',') : '"' + (pk || colNames[0]) + '"';
+  // 冲突字段: 优先取映射里勾选的主键, 其次是旧配置的 target_pk(逗号分隔); 都没有时追加写入(不带 ON CONFLICT)
+  let pkFields = importSettings.filter(s => s.isPk).map(s => s.distField);
+  if (pkFields.length === 0 && pk) {
+    pkFields = String(pk).split(',').map(f => f.trim()).filter(Boolean);
+  }
+  const appendMode = pkFields.length === 0;
+  // 冲突时更新主键以外的字段; 映射字段全是主键时没有可更新的字段, 冲突则忽略
+  const updateFields = colNames.filter(c => !pkFields.includes(c));
+  const sqlTail = appendMode ? '' : ' ON CONFLICT (' + pkFields.map(f => '"' + f + '"').join(',') + ')' +
+    (updateFields.length > 0
+      ? ' DO UPDATE SET ' + updateFields.map(c => '"' + c + '" = EXCLUDED."' + c + '"').join(',')
+      : ' DO NOTHING');
+  // 同一批映射的 SQL 固定, 只拼一次
+  const sql = 'INSERT INTO "' + tableName + '" (' + colNames.map(c => '"' + c + '"').join(',') + ') VALUES (' +
+    importSettings.map((_, i) => '$' + (i + 1)).join(',') + ')' + sqlTail;
   let success = 0, error = 0;
   const errors: string[] = [];
   const failedRecords: { data: Record<string, any>; reason: string }[] = [];
 
   for (const record of records) {
     try {
-      const values: any[] = [];
-      const updateParts: string[] = [];
-      const placeholders: string[] = [];
-
-      for (let i = 0; i < importSettings.length; i++) {
-        const s = importSettings[i];
+      const values = importSettings.map(s => {
         const val = record[s.distField];
-        values.push(val === undefined ? null : val);
-        placeholders.push('$' + (i + 1));
-        if (s.distField !== pk) {
-          updateParts.push('"' + s.distField + '" = EXCLUDED."' + s.distField + '"');
-        }
-      }
-
-      const sql = 'INSERT INTO "' + tableName + '" (' +
-        colNames.map(c => '"' + c + '"').join(',') + ') VALUES (' +
-        placeholders.join(',') + ') ON CONFLICT (' + pkClause + ') DO UPDATE SET ' +
-        updateParts.join(',');
+        return val === undefined ? null : val;
+      });
       await pool.query(sql, values);
       success++;
     } catch (e: any) {
@@ -522,6 +528,11 @@ async function upsertRecords(
         errMsg += ' —— 目标表缺少与主键匹配的唯一约束/主键: 请在数据库为该表添加,或在字段映射中勾选与表约束一致的主键字段';
       } else if (/violates foreign key constraint/i.test(errMsg)) {
         errMsg += ' —— 外键约束冲突: 提供的关联字段值在关联表中不存在';
+      } else if (appendMode && /duplicate key value violates unique constraint/i.test(errMsg)) {
+        // DETAIL: Key (a, b)=(...) already exists. 取出命中约束的字段, 提示用户勾成主键
+        const keyCols = (String(e.detail || '').match(/Key \(([^)]+)\)=/) || [])[1];
+        errMsg += ' —— 目标表已存在相同数据: 未勾选主键时为追加写入,不会更新已有数据; 需要重复导入并更新时,请在字段映射中勾选' +
+          (keyCols ? '该唯一约束的字段(' + keyCols + ')' : '对应唯一约束的字段') + '作为主键';
       }
       // 记录每条失败数据
       const failedItem: Record<string, any> = {};
@@ -540,10 +551,8 @@ async function upsertRecords(
   }
 
   if (errors.length > 0) {
-    errors.push('SQL 模板: INSERT INTO "' + tableName + '" (' +
-      colNames.map(c => '"' + c + '"').join(',') + ') VALUES (...) ON CONFLICT (' + pkClause + ') DO UPDATE SET ' +
-      importSettings.filter(s => s.distField !== pk && !pkFields.includes(s.distField)).map(s => '"' + s.distField + '" = EXCLUDED."' + s.distField + '"').join(','));
+    errors.push('SQL 模板: ' + sql);
   }
 
-  return { success, error, errors, failedRecords };
+  return { success, error, errors, appendMode, failedRecords };
 }
