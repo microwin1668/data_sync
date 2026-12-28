@@ -123,7 +123,7 @@ const DataSync: React.FC = () => {
 
     const [importResult, setImportResult] = useState('');
   const [importProgressOpen, setImportProgressOpen] = useState(false);
-  const [importProgress, setImportProgress] = useState({ total: 0, imported: 0, success: 0, error: 0, page: 0, maxPage: 0, done: false, failedRecords: [], msg: "", logFilename: "" });
+  const [importProgress, setImportProgress] = useState({ total: 0, imported: 0, success: 0, error: 0, page: 0, maxPage: 0, done: false, failedRecords: [], msg: "", logFilename: "", appendMode: false });
   const [selectedKeys, setSelectedKeys] = useState<number[]>([]);
   useEffect(() => { loadAll(); }, []);
 
@@ -565,7 +565,7 @@ const DataSync: React.FC = () => {
       Modal.confirm({
         title: '尚未勾选主键',
         icon: <QuestionCircleOutlined style={{ color: '#faad14' }} />,
-        content: '字段映射中没有任何一行勾选主键。主键用于 upsert 的 ON CONFLICT 冲突定位,不设置可能导致重复插入数据。确定仍要保存该配置吗?',
+        content: '字段映射中没有任何一行勾选主键。不勾选主键时按追加方式导入: 每次导入都直接插入新行,重复执行会产生重复数据; 需要按主键覆盖更新时,请勾选与目标表主键/唯一约束一致的字段。确定仍要保存该配置吗?',
         okText: '继续保存',
         okType: 'danger',
         cancelText: '返回修改',
@@ -710,6 +710,12 @@ const DataSync: React.FC = () => {
     message.success('已清空全部字段映射');
   };
 
+  // 是否配置了主键(映射里勾选了主键,或旧配置填了 target_pk): 决定写入方式是按主键覆盖更新还是直接追加
+  const hasPk = (r: SyncConfig): boolean => {
+    if ((r.target_pk || '').trim()) return true;
+    try { return JSON.parse(r.import_settings || '[]').some((f: any) => f.isPk && f.distField); } catch { return false; }
+  };
+
   const handleImport = (id: number) => {
     const cfg = configs.find(c => c.id === id);
     if (!cfg) { message.error('未找到该配置'); return; }
@@ -719,7 +725,8 @@ const DataSync: React.FC = () => {
       content: (
         <div style={{ fontSize: 13 }}>
           <p>即将立即执行导入配置 <Text strong>{cfg.name}</Text></p>
-          <p>远程表数据将按字段映射写入目标表 <Text code>{dbNameOf(cfg)}.{cfg.target_table}</Text>(主键冲突时覆盖更新),确定继续?</p>
+          <p>远程表数据将按字段映射写入目标表 <Text code>{dbNameOf(cfg)}.{cfg.target_table}</Text>
+            {hasPk(cfg) ? '(主键冲突时覆盖更新)' : '(未勾选主键: 直接追加写入,重复执行会产生重复数据)'},确定继续?</p>
         </div>
       ),
       okText: '开始导入',
@@ -732,7 +739,7 @@ const DataSync: React.FC = () => {
   const runImport = (id: number) => {
     setImporting(id);
     setImportProgressOpen(true);
-    setImportProgress({ total: 0, imported: 0, success: 0, error: 0, page: 0, maxPage: 0, done: false, failedRecords: [], msg: "", logFilename: "" });
+    setImportProgress({ total: 0, imported: 0, success: 0, error: 0, page: 0, maxPage: 0, done: false, failedRecords: [], msg: "", logFilename: "", appendMode: false });
     setImportResult("");
     
     const close = importSyncDataStream(id, (event, data) => {
@@ -747,7 +754,7 @@ const DataSync: React.FC = () => {
           page: data.page,
         }));
       } else if (event === "done") {
-        setImportProgress(prev => ({ ...prev, success: data.success, error: data.error, done: true, failedRecords: data.failedRecords || [], msg: data.message, logFilename: data.logFilename || '' }));
+        setImportProgress(prev => ({ ...prev, success: data.success, error: data.error, done: true, failedRecords: data.failedRecords || [], msg: data.message, logFilename: data.logFilename || '', appendMode: !!data.appendMode }));
         setImportResult(data.message);
         setImporting(null);
       } else if (event === "error") {
@@ -756,7 +763,7 @@ const DataSync: React.FC = () => {
         setImporting(null);
         close();
       } else if (event === "cancelled") {
-        setImportProgress(prev => ({ ...prev, done: true, msg: "导入已被中断", failedRecords: data.failedRecords || [], success: data.success || prev.success, error: data.error || prev.error, logFilename: data.logFilename || '' }));
+        setImportProgress(prev => ({ ...prev, done: true, msg: "导入已被中断", failedRecords: data.failedRecords || [], success: data.success || prev.success, error: data.error || prev.error, logFilename: data.logFilename || '', appendMode: !!data.appendMode }));
         setImportResult("导入已被中断");
         setImporting(null);
       }
@@ -950,6 +957,11 @@ const DataSync: React.FC = () => {
               ? `导入完成: ${importProgress.success} 成功, ${importProgress.error} 失败`
               : `正在导入... 第 ${importProgress.page}/${importProgress.maxPage} 页`}
           </div>
+          {importProgress.done && importProgress.appendMode && (
+            <Text type="warning" style={{ fontSize: 12 }}>
+              未勾选主键,本次为追加写入: 重复执行会重复插入数据; 需要按主键覆盖更新时,请在字段映射中勾选主键
+            </Text>
+          )}
           <Progress
             percent={importProgress.total > 0
               ? Math.round((importProgress.imported / importProgress.total) * 100)
@@ -1175,7 +1187,7 @@ const DataSync: React.FC = () => {
         )}
         <Divider plain>
           字段映射
-          <Tooltip title="至少勾选一个主键，用于 upsert 的 ON CONFLICT">
+          <Tooltip title="勾选主键后按主键覆盖更新(须与目标表的主键/唯一约束一致); 不勾选则直接追加插入">
             <QuestionCircleOutlined style={{ marginLeft: 6 }} />
           </Tooltip>
         </Divider>
