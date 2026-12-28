@@ -1,3 +1,4 @@
+import { backupDirFor, backupFile, snapshotDirFor } from '../instance';
 import Router from '@koa/router';
 import multer from '@koa/multer';
 import fs from "fs";
@@ -25,7 +26,7 @@ import { checkRsyncInstalled, testSshConnection, runFileBackupNow, getFileBackup
 import { exportConfig, importConfig, clearConfig } from '../db/sqlite';
 
 const router = new Router({ prefix: '/api' });
-const restoreUploadDir = path.resolve(process.cwd(), 'backups', 'restore-uploads');
+const restoreUploadDir = backupFile(backupDirFor(), 'restore-uploads');
 const restoreUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => {
@@ -775,6 +776,7 @@ router.get('/backup-configs/:id', async (ctx) => {
 
 router.post('/backup-configs', async (ctx) => {
   const body = ctx.request.body as any;
+  backupDirFor(body.backup_dir || '');
   if (!body.name || !body.pg_source_id) { ctx.body = { success: false, message: '名称和数据源不能为空' }; return; }
   const id = await createBackupConfig({
     name: body.name, pg_source_id: body.pg_source_id,
@@ -790,6 +792,7 @@ router.post('/backup-configs', async (ctx) => {
 
 router.put('/backup-configs/:id', async (ctx) => {
   const body = ctx.request.body as any;
+  backupDirFor(body.backup_dir || '');
   const id = parseInt(ctx.params.id);
   const existing = await getBackupConfig(id);
   if (!existing) { ctx.body = { success: false, message: '配置不存在' }; return; }
@@ -880,6 +883,7 @@ router.get('/file-backup-configs/:id', async (ctx) => {
 
 router.post('/file-backup-configs', async (ctx) => {
   const body = ctx.request.body as any;
+  snapshotDirFor(body.local_dir || '');
   if (!body.name || !body.ssh_host || !body.ssh_user || !body.remote_dir || !body.local_dir) {
     ctx.body = { success: false, message: '名称、主机、用户名、远端目录和本地目录不能为空' };
     return;
@@ -898,6 +902,7 @@ router.post('/file-backup-configs', async (ctx) => {
 
 router.put('/file-backup-configs/:id', async (ctx) => {
   const body = ctx.request.body as any;
+  snapshotDirFor(body.local_dir || '');
   const id = parseInt(ctx.params.id);
   const existing = await getFileBackupConfig(id);
   if (!existing) { ctx.body = { success: false, message: '配置不存在' }; return; }
@@ -1068,15 +1073,11 @@ router.get('/backup-logs/:id/tables', async (ctx) => {
   }
 
   const config = await getBackupConfig(log.config_id);
-  const backupDir = config?.backup_dir || path.resolve(process.cwd(), 'backups');
+  const backupDir = backupDirFor(config?.backup_dir);
 
   let filePath = '';
   if (selectedFile) {
-    if (path.isAbsolute(selectedFile)) {
-      filePath = selectedFile;
-    } else {
-      filePath = path.join(backupDir, selectedFile);
-    }
+    filePath = backupFile(backupDir, selectedFile);
   } else {
     if (!log.backup_file) {
       ctx.body = { success: false, message: '该备份日志没有关联的备份文件' };
@@ -1089,7 +1090,7 @@ router.get('/backup-logs/:id/tables', async (ctx) => {
       ctx.body = { success: false, message: '该备份为 SQL 格式，不支持获取表列表进行选择性恢复。' };
       return;
     }
-    filePath = path.join(backupDir, dumpFile);
+    filePath = backupFile(backupDir, dumpFile);
   }
 
   if (!fs.existsSync(filePath)) {
@@ -1155,15 +1156,11 @@ router.post('/backup-logs/:id/restore', async (ctx) => {
   }
 
   const config = await getBackupConfig(log.config_id);
-  const backupDir = config?.backup_dir || path.resolve(process.cwd(), 'backups');
+  const backupDir = backupDirFor(config?.backup_dir);
 
   let filePath = '';
   if (body.selected_file) {
-    if (path.isAbsolute(body.selected_file)) {
-      filePath = body.selected_file;
-    } else {
-      filePath = path.join(backupDir, body.selected_file);
-    }
+    filePath = backupFile(backupDir, body.selected_file);
   } else {
     if (!log.backup_file) {
       ctx.body = { success: false, message: '该备份日志没有关联的备份文件' };
@@ -1186,7 +1183,7 @@ router.post('/backup-logs/:id/restore', async (ctx) => {
     } else {
       selectedFile = dumpFile || sqlFile || files[0];
     }
-    filePath = path.join(backupDir, selectedFile);
+    filePath = backupFile(backupDir, selectedFile);
   }
 
   if (!fs.existsSync(filePath)) {
@@ -1258,11 +1255,13 @@ router.get('/backup-logs/:id/download', async (ctx) => {
   if (!log.backup_file) { ctx.body = { success: false, message: '无备份文件' }; return; }
 
   const config = await getBackupConfig(log.config_id);
-  const backupDir = config?.backup_dir || path.resolve(process.cwd(), 'backups');
+  const backupDir = backupDirFor(config?.backup_dir);
 
-  // 取第一个文件名（支持逗号分隔的多个文件）
-  const firstFile = log.backup_file.split(',')[0].trim();
-  const filePath = path.join(backupDir, firstFile);
+  // 仅允许下载这条记录关联的文件
+  const names = log.backup_file.split(',').map(name => name.trim());
+  const firstFile = String(ctx.query.file || names[0]);
+  if (!names.includes(firstFile) || path.basename(firstFile) !== firstFile) { ctx.status = 400; return; }
+  const filePath = backupFile(backupDir, firstFile);
 
   if (!fs.existsSync(filePath)) {
     ctx.body = { success: false, message: '文件不存在: ' + firstFile };
@@ -1278,14 +1277,14 @@ router.get('/backup-logs/:id/download', async (ctx) => {
 
 // 按文件名下载备份文件（通过遍历所有备份配置查找）
 router.get('/backup-logs/by-file/:filename', async (ctx) => {
-  const filename = decodeURIComponent(ctx.params.filename);
-  if (!filename) { ctx.body = { success: false, message: '文件名不能为空' }; return; }
+  const filename = ctx.params.filename;
+  if (!filename || filename !== path.basename(filename)) { ctx.body = { success: false, message: '文件名无效' }; return; }
 
   // 遍历所有备份配置，查找文件
   const configs = await listBackupConfigs();
   for (const cfg of configs) {
-    const backupDir = cfg.backup_dir || path.resolve(process.cwd(), 'backups');
-    const filePath = path.join(backupDir, filename);
+    const backupDir = backupDirFor(cfg.backup_dir);
+    const filePath = backupFile(backupDir, filename);
     if (fs.existsSync(filePath)) {
       const stat = fs.statSync(filePath);
       ctx.set('Content-Type', 'application/octet-stream');

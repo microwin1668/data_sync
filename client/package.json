@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:panels": "tsc --noEmit && vite build --config vite.panels.config.ts",
     "build": "node scripts/bump-version.js && vite build",
     "preview": "vite preview"
   },
@@ -12,6 +13,7 @@
     "@ant-design/icons": "^5.4.0",
     "antd": "^5.20.0",
     "axios": "^1.7.2",
+    "eventsource-parser": "^3.1.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-json-view-lite": "^2.5.0",

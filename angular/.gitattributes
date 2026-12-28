@@ -1,0 +1,4 @@
+# Keep npm pack inputs consistent across operating systems for the host lockfile.
+*.md text eol=lf
+*.json text eol=lf
+src/** text eol=lf

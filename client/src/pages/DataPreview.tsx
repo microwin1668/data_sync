@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Form, Input, Button, Space, message, Alert, Typography, Spin, Tag, Tabs, Select } from 'antd';
+import { Card, Form, Input, Button, Space, App, Alert, Typography, Spin, Tag, Tabs, Select } from 'antd';
 import { ApiOutlined, SaveOutlined, DownloadOutlined, FilterOutlined } from '@ant-design/icons';
-import { getDataApiConfig, saveDataApiConfig, fetchRemoteData, listRemoteTables, getRemoteTable } from '../api';
+import { useSyncApi } from '../api';
 import type { QueryParams, RemoteTable, QueryCondition } from '../api';
 import JsonTreeViewer from '../components/JsonTreeViewer';
 import ConditionBuilder from '../components/ConditionBuilder';
@@ -13,6 +13,9 @@ const defaultQuery: QueryParams = {
 };
 
 const DataPreview: React.FC = () => {
+  const { getDataApiConfig, saveDataApiConfig, fetchRemoteData, listRemoteTables,
+    getRemoteTable } = useSyncApi();
+  const { message } = App.useApp();
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const [fetching, setFetching] = useState(false);
@@ -105,7 +108,7 @@ const DataPreview: React.FC = () => {
         setRawResponse(res.data.rawResponse);
         setTotal(res.data.total);
         if (res.meta) setMeta(res.meta);
-        if (res.data.dataStruct) setDataStruct(prev => ({ ...prev, ...res.data.dataStruct }));
+        if (res.data.dataStruct) setDataStruct(prev => ({ ...prev, ...res.data?.dataStruct }));
         message.success(res.message);
         return { records: res.data.records, rawResponse: res.data.rawResponse, total: res.data.total };
       } else {

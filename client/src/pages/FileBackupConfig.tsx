@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Card, Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm,
+  Card, Table, Button, Space, Modal, Form, Input, Select, App, Popconfirm,
   Tag, Typography, Badge, InputNumber, Alert, Progress, Spin, Tooltip, Checkbox, Radio,
 } from 'antd';
 import {
@@ -8,11 +8,7 @@ import {
   FolderOpenOutlined, HistoryOutlined, StopOutlined, InfoCircleOutlined,
   ApiOutlined, LinkOutlined,
 } from '@ant-design/icons';
-import {
-  listFileBackupConfigs, createFileBackupConfig, updateFileBackupConfig, deleteFileBackupConfig,
-  runFileBackupNow, listFileBackupLogs, deleteFileBackupLogs, checkRsync,
-  stopFileBackup, getFileBackupProgress, testFileBackupConnection,
-} from '../api';
+import { useSyncApi, TaskNavigation } from '../api';
 import type { FileBackupConfig, FileBackupLog } from '../api';
 
 const { Text } = Typography;
@@ -37,6 +33,11 @@ function formatBytes(bytes: number): string {
 }
 
 const FileBackupPage: React.FC = () => {
+  const { listFileBackupConfigs, createFileBackupConfig, updateFileBackupConfig,
+    deleteFileBackupConfig, runFileBackupNow, listFileBackupLogs, deleteFileBackupLogs,
+    checkRsync, stopFileBackup, getFileBackupProgress, testFileBackupConnection, embedded } = useSyncApi();
+  const { message, modal } = App.useApp();
+  const openTasks = React.useContext(TaskNavigation);
   const [configs, setConfigs] = useState<FileBackupConfig[]>([]);
   const [loading, setLoading] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -162,7 +163,7 @@ const FileBackupPage: React.FC = () => {
 
   const handleBatchDelete = async () => {
     if (selectedKeys.length === 0) return;
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${selectedKeys.length} 条文件备份配置？`,
       content: '删除后无法恢复,已生成的本地快照文件不会被删除',
       okText: '确定删除',
@@ -275,7 +276,7 @@ const FileBackupPage: React.FC = () => {
   };
 
   const handleBatchDeleteLogs = () => {
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${logSelectedKeys.length} 条日志记录？`,
       content: '删除后无法恢复',
       okText: '确定删除',
@@ -423,7 +424,7 @@ const FileBackupPage: React.FC = () => {
       <Card title={<><FolderOpenOutlined /> 文件备份配置(远程目录每日快照)</>}>
         <div style={{ marginBottom: 16, padding: '6px 12px', borderRadius: 4, background: '#e6f7ff', border: '1px solid #91d5ff', fontSize: 12, color: '#1890ff', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <InfoCircleOutlined />
-          <span>每日快照:每天在本地目录生成 <Text code style={{ fontSize: 11 }}>YYYY-MM-DD</Text> 快照 + <Text code style={{ fontSize: 11 }}>latest</Text> 软链接,未变化文件用硬链接共享,不占额外空间;远端已删除的文件仍保留在历史快照中,保留期内可随时找回。定时调度请到「<a href="/?page=taskManager" target="_blank">任务管理</a>」创建任务</span>
+          <span>每日快照:每天在本地目录生成 <Text code style={{ fontSize: 11 }}>YYYY-MM-DD</Text> 快照 + <Text code style={{ fontSize: 11 }}>latest</Text> 软链接,未变化文件用硬链接共享,不占额外空间;远端已删除的文件仍保留在历史快照中,保留期内可随时找回。定时调度请到「<Button type="link" size="small" onClick={openTasks}>任务管理</Button>」创建任务</span>
         </div>
         {isMobile ? (
           <div>
@@ -528,7 +529,7 @@ const FileBackupPage: React.FC = () => {
           </Form.Item>
           <Form.Item label="本地目录" name="local_dir" rules={[{ required: true }]}
             extra="快照保存到 本地目录/YYYY-MM-DD/,并维护 latest 软链接指向最新快照">
-            <Input placeholder="/Users/backup/remote-files" />
+            <Input placeholder={embedded ? "实例快照子目录，例如 files" : "/Users/backup/remote-files"} />
           </Form.Item>
           <Form.Item label="排除规则" name="exclude_list"
             extra="不备份的文件,每条一个通配符,回车添加,例如 *.log、tmp/、*.tmp">

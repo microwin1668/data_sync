@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Card, Select, Input, Button, Space, Tag, Tooltip, Radio, Modal, Tabs, Spin, message, Typography } from 'antd';
+import { Card, Select, Input, Button, Space, Tag, Tooltip, Radio, Modal, Tabs, App } from 'antd';
 import {
   PlusOutlined, DeleteOutlined, SearchOutlined,
   ArrowUpOutlined, ArrowDownOutlined,
@@ -18,8 +18,6 @@ interface ConditionBuilderProps {
   extra?: React.ReactNode;
 }
 
-const { TextArea } = Input;
-
 const OPERATORS = [
   { value: 'eq', label: '等于 (=)', description: '精确匹配' },
   { value: 'neq', label: '不等于 (!=)', description: '不匹配' },
@@ -35,7 +33,7 @@ const OPERATORS = [
 const defaultCondition: QueryCondition = { field: '', operator: 'eq', value: '' };
 
 const ConditionBuilder: React.FC<ConditionBuilderProps> = ({ value, onChange, knownFields = {}, onPreview, extra }) => {
-  const [customFields, setCustomFields] = useState<string[]>([]);
+  const { message } = App.useApp();
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [previewRecords, setPreviewRecords] = useState<any[] | null>(null);
   const [previewRaw, setPreviewRaw] = useState<any>(null);
@@ -66,12 +64,8 @@ const ConditionBuilder: React.FC<ConditionBuilderProps> = ({ value, onChange, kn
     for (const [name, desc] of Object.entries(knownFields)) {
       addField(name, desc);
     }
-    // 补充用户手动输入的字段
-    for (const name of customFields) {
-      addField(name, '');
-    }
     return result;
-  }, [knownFields, customFields]);
+  }, [knownFields]);
 
   const updateCondition = (index: number, patch: Partial<QueryCondition>) => {
     const newConds = value.conditions.map((c, i) => (i === index ? { ...c, ...patch } : c));

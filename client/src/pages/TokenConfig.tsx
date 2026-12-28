@@ -1,22 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Card, Form, Input, Button, Space, message, Alert, Typography, Tabs, Table, Modal, Tag, Popconfirm, Tooltip, Checkbox, Row, Col, Spin, Select, Switch, InputNumber, AutoComplete, Badge
+  Card, Form, Input, Button, Space, App, Alert, Typography, Tabs, Table, Modal, Tag, Popconfirm, Tooltip, Checkbox, Row, Col, Spin, Select, Switch, InputNumber, AutoComplete, Badge
 } from 'antd';
 import {
   KeyOutlined, SaveOutlined, SendOutlined, DatabaseOutlined,
   PlusOutlined, EditOutlined, DeleteOutlined, CheckCircleOutlined, CloseCircleOutlined, QuestionCircleOutlined,
-  LinkOutlined, ApiOutlined, ExportOutlined, ImportOutlined, DownloadOutlined, UploadOutlined, MailOutlined,
+  ApiOutlined, ExportOutlined, ImportOutlined, DownloadOutlined, UploadOutlined, MailOutlined,
 } from '@ant-design/icons';
 import { JsonView, allExpanded, defaultStyles } from 'react-json-view-lite';
-import 'react-json-view-lite/dist/index.css';
 
-import {
-  fetchAccessToken, exportConfig, importConfig, clearConfig,
-  listTokenConfigs, createTokenConfig, updateTokenConfig, deleteTokenConfig,
-  listPgSources, createPgSource, updatePgSource, deletePgSource, testPgSourceConnection,
-  listRemoteTables, listSyncConfigs, listSyncTasks, listBackupConfigs, listFileBackupConfigs,
-  getEmailNotifyConfig, saveEmailNotifyConfig, sendNotifyTestEmail,
-} from '../api';
+import { useSyncApi } from '../api';
 import type { PgDatasource, TokenConfigInfo } from '../api';
 
 const { Text } = Typography;
@@ -24,6 +17,9 @@ const { Text } = Typography;
 // ==================== Token 配置 Tab(多配置管理) ====================
 
 const TokenConfigTab: React.FC = () => {
+  const { fetchAccessToken, listTokenConfigs, createTokenConfig, updateTokenConfig,
+    deleteTokenConfig } = useSyncApi();
+  const { message } = App.useApp();
   const [list, setList] = useState<TokenConfigInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -176,6 +172,8 @@ const TokenConfigTab: React.FC = () => {
 // ==================== PG 数据源管理 Tab ====================
 
 const PgSourcesTab: React.FC = () => {
+  const { listPgSources, createPgSource, updatePgSource, deletePgSource, testPgSourceConnection } = useSyncApi();
+  const { message } = App.useApp();
   const [sources, setSources] = useState<PgDatasource[]>([]);
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -454,6 +452,9 @@ const categories = [
 interface ValidationItem { status: 'ok' | 'warn' | 'error'; label: string; detail: string }
 
 const ExportImportTab: React.FC = () => {
+  const { exportConfig, importConfig, clearConfig, listTokenConfigs, listPgSources,
+    listRemoteTables, listSyncConfigs, listSyncTasks, listBackupConfigs, listFileBackupConfigs } = useSyncApi();
+  const { message, modal } = App.useApp();
   const [selectedExport, setSelectedExport] = useState<string[]>([]);
   const [selectedClear, setSelectedClear] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
@@ -465,7 +466,7 @@ const ExportImportTab: React.FC = () => {
   const [currentIds, setCurrentIds] = useState<Record<string, number[]>>({});
   const [validating, setValidating] = useState(false);
   const [validation, setValidation] = useState<{ items: ValidationItem[]; total: number } | null>(null);
-  const [validatedSnapshot, setValidatedSnapshot] = useState('');
+  const configFile = React.useRef<HTMLInputElement>(null);
 
   const refreshCounts = async () => {
     const r = await Promise.allSettled([
@@ -547,7 +548,7 @@ const ExportImportTab: React.FC = () => {
     const ck: Record<string, boolean> = {};
     for (const g of groups) for (const it of g.items) ck[`${g.fileKey}:${it.id}`] = true;
     setChecked(ck);
-    setValidation(null); setValidatedSnapshot('');
+    setValidation(null);
   }, [exportData]);
 
   const isChecked = (fileKey: string, id: number) => checked[`${fileKey}:${id}`] !== false;
@@ -633,7 +634,7 @@ const ExportImportTab: React.FC = () => {
     const errs = report.items.filter(i => i.status === 'error');
     const warns = report.items.filter(i => i.status === 'warn');
     if (errs.length > 0) { message.error(`校验未通过: ${errs[0].label} — ${errs[0].detail}`); return; }
-    Modal.confirm({
+    modal.confirm({
       title: `确认导入勾选的 ${n} 条内容?`,
       icon: <QuestionCircleOutlined style={{ color: '#faad14' }} />,
       width: 560,
@@ -674,7 +675,7 @@ const ExportImportTab: React.FC = () => {
     try {
       const report = validateImportData(filtered);
       setValidation(report);
-      setValidatedSnapshot(exportData);
+
       const errs = report.items.filter(i => i.status === 'error').length;
       const warns = report.items.filter(i => i.status === 'warn').length;
       if (errs > 0) message.error(`校验未通过: ${errs} 项错误`);
@@ -691,7 +692,7 @@ const ExportImportTab: React.FC = () => {
       if (res.success) {
         const json = JSON.stringify(res.data, null, 2);
         setExportData(json);
-        setValidation(null); setValidatedSnapshot('');
+        setValidation(null);
         const pad = (n: number) => String(n).padStart(2, '0');
         const d = new Date();
         const ts = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
@@ -810,7 +811,7 @@ const ExportImportTab: React.FC = () => {
 
   const handleClear = async () => {
     if (selectedClear.length === 0 && !window.confirm('未选择分类，将清空所有配置！确定？')) return;
-    Modal.confirm({
+    modal.confirm({
       title: '确定清空所选配置？',
       icon: <QuestionCircleOutlined style={{ color: '#ff4d4f' }} />,
       content: '此操作不可恢复!',
@@ -835,7 +836,7 @@ const ExportImportTab: React.FC = () => {
     const reader = new FileReader();
     reader.onload = (ev) => {
       setExportData(ev.target?.result as string || '');
-      setValidation(null); setValidatedSnapshot('');
+      setValidation(null);
       message.info(`已加载文件: ${file.name},请点击「校验数据」核对后再导入`);
     };
     reader.readAsText(file);
@@ -861,10 +862,10 @@ const ExportImportTab: React.FC = () => {
       <Card size="small" title="导入配置" type="inner" style={{ marginBottom: 16 }}>
         <div style={{ marginBottom: 12 }}>
           <Space>
-            <Button icon={<UploadOutlined />} onClick={() => document.getElementById('config-file-input')?.click()}>
+            <Button icon={<UploadOutlined />} onClick={() => configFile.current?.click()}>
               选择 JSON 文件
             </Button>
-            <input id="config-file-input" type="file" accept=".json" style={{ display: 'none' }}
+            <input ref={configFile} type="file" accept=".json" style={{ display: 'none' }}
               onChange={handleFileUpload} />
             <Button icon={<CheckCircleOutlined />} onClick={handleValidate} loading={validating}
               disabled={!exportData}>
@@ -960,7 +961,7 @@ const ExportImportTab: React.FC = () => {
           </div>
         ) : exportData ? (
           <Input.TextArea rows={8} value={exportData}
-            onChange={e => { setExportData(e.target.value); setValidation(null); setValidatedSnapshot(''); }}
+            onChange={e => { setExportData(e.target.value); setValidation(null); }}
             placeholder="JSON 格式无法识别,请检查文件内容" style={{ fontFamily: 'monospace', fontSize: 12, marginBottom: 12 }} />
         ) : null}
         <div style={{ marginBottom: 12 }}>
@@ -1010,6 +1011,8 @@ const SMTP_PRESETS = [
 ];
 
 const EmailNotifyTab: React.FC = () => {
+  const { getEmailNotifyConfig, saveEmailNotifyConfig, sendNotifyTestEmail } = useSyncApi();
+  const { message } = App.useApp();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);

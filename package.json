@@ -8,6 +8,8 @@
     "start": "./start.sh",
     "dev:server": "cd server && npm run dev",
     "dev:client": "cd client && npm run dev",
+    "dev:practice": "npm --prefix server run start:instance -- practice 3011 ../../practice/practice_end/.env",
+    "pack:angular": "cd angular && npm pack",
     "install:all": "cd server && npm install && cd ../client && npm install"
   }
 }

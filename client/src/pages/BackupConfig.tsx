@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Card, Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm,
+  Card, Table, Button, Space, Modal, Form, Input, Select, App, Popconfirm,
   Tag, Typography, Badge, InputNumber, Alert, Progress, Spin, Tooltip,
   Radio, Checkbox, Upload,
 } from 'antd';
@@ -8,18 +8,21 @@ import {
   LoadingOutlined, PlusOutlined, EditOutlined, DeleteOutlined, PlayCircleOutlined,
   CloudServerOutlined, HistoryOutlined, DownloadOutlined, StopOutlined, InfoCircleOutlined, ReloadOutlined, SearchOutlined, UploadOutlined,
 } from '@ant-design/icons';
-import {
-  listBackupConfigs, createBackupConfig, updateBackupConfig, deleteBackupConfig,
-  runBackupNow, listBackupLogs, deleteBackupLogs, listPgSources, checkPgDump, installPgTools,
-  stopBackup, getBackupProgress, getInstallProgress,
-  getPgSourceDatabases, getBackupLogTables, uploadBackupRestoreFile, restoreBackupLog, getBackupRestoreProgress, stopBackupRestore,
-} from '../api';
+import { useSyncApi, TaskNavigation } from '../api';
 import type { BackupConfig, BackupLog, PgDatasource } from '../api';
 import type { UploadProps } from 'antd';
 
 const { Text } = Typography;
 
 const BackupPage: React.FC = () => {
+  const { listBackupConfigs, createBackupConfig, updateBackupConfig, deleteBackupConfig,
+    runBackupNow, listBackupLogs, deleteBackupLogs, listPgSources, checkPgDump, installPgTools,
+    stopBackup, getBackupProgress, getInstallProgress, getPgSourceDatabases, getBackupLogTables,
+    uploadBackupRestoreFile, restoreBackupLog, getBackupRestoreProgress, stopBackupRestore,
+    embedded, download } = useSyncApi();
+  const { message, modal } = App.useApp();
+  const openTasks = React.useContext(TaskNavigation);
+  const saveFile = (url: string, name: string) => download(url, name).catch(() => { message.error('文件下载失败'); });
   const [configs, setConfigs] = useState<BackupConfig[]>([]);
   const [pgSources, setPgSources] = useState<PgDatasource[]>([]);
   const [loading, setLoading] = useState(false);
@@ -276,7 +279,7 @@ const BackupPage: React.FC = () => {
 
   const handleBatchDelete = async () => {
     if (selectedKeys.length === 0) return;
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${selectedKeys.length} 条备份配置？`,
       content: '删除后无法恢复',
       okText: '确定删除',
@@ -370,7 +373,7 @@ const BackupPage: React.FC = () => {
   };
 
   const handleBatchDeleteLogs = () => {
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${logSelectedKeys.length} 条日志记录？`,
       content: '删除后无法恢复',
       okText: '确定删除',
@@ -677,7 +680,7 @@ const BackupPage: React.FC = () => {
 
       const selectedFileVal = values.selected_file === '__custom__' ? values.custom_file_path : values.selected_file;
 
-      Modal.confirm({
+      modal.confirm({
         title: '确认恢复数据库备份？',
         icon: <InfoCircleOutlined style={{ color: '#faad14' }} />,
         content: (
@@ -891,8 +894,7 @@ const BackupPage: React.FC = () => {
             {files.map((f, i) => (
               <Tooltip key={i} title={f} placement="top">
                 <Button type="link" size="small" icon={<DownloadOutlined />}
-                  href={'/api/backup-logs/' + r.id + '/download'}
-                  target="_blank" />
+                  onClick={() => saveFile('/backup-logs/' + r.id + '/download?file=' + encodeURIComponent(f), f)} />
               </Tooltip>
             ))}
           </Space>
@@ -997,7 +999,7 @@ const BackupPage: React.FC = () => {
       <Card title={<><CloudServerOutlined /> 数据库备份配置</>}>
         <div style={{ marginBottom: 16, padding: '6px 12px', borderRadius: 4, background: '#e6f7ff', border: '1px solid #91d5ff', fontSize: 12, color: '#1890ff', display: 'flex', alignItems: 'center', gap: 6 }}>
           <InfoCircleOutlined />
-          <span>定时调度请到「<a href="/?page=taskManager" target="_blank">任务管理</a>」创建任务</span>
+          <span>定时调度请到「<Button type="link" size="small" onClick={openTasks}>任务管理</Button>」创建任务</span>
         </div>
         {isMobile ? (
           <div>
@@ -1128,7 +1130,7 @@ const BackupPage: React.FC = () => {
           <Form.Item label="备份格式" name="backup_format" extra="SQL 文件可用 psql 恢复；DUMP 文件可用 pg_restore 恢复（支持选择性恢复）">
             <Select options={[{ value: 'sql', label: 'SQL 文件 (.sql)' }, { value: 'dump', label: 'DUMP 文件 (.dump)' }, { value: 'both', label: 'SQL + DUMP 两种格式' }]} />
           </Form.Item>
-          <Form.Item label="备份目录" name="backup_dir" extra="留空则保存到 server/backups/"><Input placeholder="/data/backups" /></Form.Item>
+          <Form.Item label="备份目录" name="backup_dir" extra={embedded ? "填写实例备份目录内的子目录，留空使用默认目录" : "留空则保存到 server/backups/"}><Input placeholder={embedded ? "daily" : "/data/backups"} /></Form.Item>
           <Form.Item label="保留天数"><InputNumber min={1} max={365} value={keepDays} onChange={(v) => setKeepDays(v ?? 1)} style={{ width: 120 }} /> 天后自动删除</Form.Item>
         </Form>
       </Modal>
@@ -1322,7 +1324,7 @@ const BackupPage: React.FC = () => {
                 <Form.Item
                   label="自定义源文件路径"
                   required
-                  extra="输入 PostgreSQL 备份文件的绝对路径，或相对于备份目录的路径。必须是服务器上可访问的路径。"
+                  extra={embedded ? "仅支持当前实例的备份文件或上传文件" : "填写绝对路径或相对于备份目录的路径"}
                 >
                   <div style={{ display: 'flex', gap: 8 }}>
                     <Form.Item
@@ -1331,7 +1333,7 @@ const BackupPage: React.FC = () => {
                       rules={[{ required: true, message: '请输入自定义源文件路径' }]}
                     >
                       <Input
-                        placeholder="例如: /var/lib/postgresql/backups/my_backup.dump"
+                        placeholder="my_backup.dump"
                         style={{ flex: 1 }}
                         onBlur={() => {
                           const customPath = restoreForm.getFieldValue('custom_file_path');

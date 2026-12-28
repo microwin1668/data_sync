@@ -1,15 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Card, Table, Button, Space, Modal, Form, Input, message, Popconfirm, Tag, Typography, Spin, Collapse, Select, Row, Col, Tooltip, Alert
+  Card, Table, Button, Space, Modal, Form, Input, App, Popconfirm, Tag, Typography, Spin, Collapse, Select, Row, Col, Tooltip, Alert
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, TableOutlined, ApiOutlined,
   DownloadOutlined, KeyOutlined, ReloadOutlined,
 } from '@ant-design/icons';
-import {
-  listRemoteTables, createRemoteTable, updateRemoteTable, deleteRemoteTable, fetchRemoteData,
-  listTokenConfigs, fetchRemoteTableCount, getRemoteTableFields,
-} from '../api';
+import { useSyncApi } from '../api';
 import type { RemoteTable, QueryParams, QueryCondition, TokenConfigInfo } from '../api';
 import ConditionBuilder from '../components/ConditionBuilder';
 import JsonTreeViewer from '../components/JsonTreeViewer';
@@ -79,6 +76,9 @@ const PreviewDataCard: React.FC<{ records: any[] }> = React.memo(({ records }) =
 });
 
 const TableConfig: React.FC = () => {
+  const { listRemoteTables, createRemoteTable, updateRemoteTable, deleteRemoteTable,
+    fetchRemoteData, listTokenConfigs, fetchRemoteTableCount, getRemoteTableFields } = useSyncApi();
+  const { message, modal } = App.useApp();
   const [tables, setTables] = useState<RemoteTable[]>([]);
   const [tokenConfigs, setTokenConfigs] = useState<TokenConfigInfo[]>([]);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -215,7 +215,7 @@ const TableConfig: React.FC = () => {
         setEditRecords(res.data.records);
         setEditMeta(res.meta || null);
         if (res.data.dataStruct && Object.keys(res.data.dataStruct).length > 0) {
-          setEditFields(prev => ({ ...prev, ...res.data.dataStruct }));
+          setEditFields(prev => ({ ...prev, ...res.data?.dataStruct }));
         } else if (res.data.records.length > 0 && res.data.records[0] && typeof res.data.records[0] === 'object') {
           // 接口未返回 data_struct 时,从真实数据字段名推断(描述留空)
           const inferred: Record<string, string> = {};
@@ -272,7 +272,7 @@ const TableConfig: React.FC = () => {
 
   const handleBatchDelete = async () => {
     if (selectedKeys.length === 0) return;
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${selectedKeys.length} 条配置？`,
       content: '删除后无法恢复',
       okText: '确定删除',

@@ -1,0 +1,19 @@
+<section [attr.aria-label]="platformTitle">
+  <header>
+    <h2>{{ platformTitle }}</h2>
+    <span class="instance" [class.online]="status === 'ready'">{{ instance }}</span>
+  </header>
+  @if (status === 'ready') {
+    <nav aria-label="同步平台功能">
+      @for (item of pages; track item[0]) {
+        <button type="button" [attr.aria-current]="page === item[0] ? 'page' : null"
+          (click)="select(item[0])">{{ item[1] }}</button>
+      }
+    </nav>
+  } @else if (status === 'failed') {
+    <div class="notice" role="alert">{{ error }} <button type="button" (click)="connect()">重新连接</button></div>
+  } @else {
+    <div class="notice" role="status">正在连接同步服务…</div>
+  }
+  <div #panel class="panel" [hidden]="status !== 'ready'"></div>
+</section>

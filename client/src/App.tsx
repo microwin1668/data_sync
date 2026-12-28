@@ -1,3 +1,5 @@
+import { TaskNavigation } from './api';
+import { App as AntApp } from 'antd';
 import React, { useState, useEffect } from 'react';
 import { ConfigProvider, Layout, Menu, theme, Drawer, Button } from 'antd';
 import { KeyOutlined, EyeOutlined, TableOutlined, SwapOutlined, ClockCircleOutlined, CloudServerOutlined, UserOutlined, LogoutOutlined, MenuOutlined, FileExcelOutlined, FolderOpenOutlined } from '@ant-design/icons';
@@ -218,7 +220,13 @@ const App: React.FC = () => {
           />
         </Drawer>
 
-        <Content style={{ overflowX: 'hidden' }}>{renderPage()}</Content>
+        <Content style={{ overflowX: 'hidden' }}>
+          <AntApp>
+            <TaskNavigation.Provider value={() => setActiveKey('task')}>
+              {renderPage()}
+            </TaskNavigation.Provider>
+          </AntApp>
+        </Content>
         <Footer style={{ textAlign: 'center', padding: '12px 24px', color: 'rgba(0,0,0,0.35)', fontSize: 12 }}>
           数据同步平台 v{__APP_VERSION__}
         </Footer>

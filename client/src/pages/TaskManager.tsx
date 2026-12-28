@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Card, Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm, Tag, Typography, InputNumber,
+  Card, Table, Button, Space, Modal, Form, Input, Select, App, Popconfirm, Tag, Typography, InputNumber,
   Switch, Badge, Progress, Tooltip, Row, Col, Spin, Checkbox,
 } from 'antd';
 import {
@@ -8,16 +8,17 @@ import {
   HistoryOutlined, DownloadOutlined, CloseCircleOutlined,
   DatabaseOutlined, SyncOutlined, UpOutlined, DownOutlined, FolderOpenOutlined,
 } from '@ant-design/icons';
-import {
-  listSyncTasks, createSyncTask, updateSyncTask, deleteSyncTask, runSyncTask,
-  listSyncConfigs, listTaskExecutions, listBackupConfigsNames, stopBackup, deleteTaskExecutionLogs,
-  listFileBackupConfigsNames, stopFileBackup,
-} from '../api';
+import { useSyncApi } from '../api';
 import type { SyncTask, SyncConfig, TaskExecutionLog } from '../api';
 
 const { Text } = Typography;
 
 const TaskManager: React.FC = () => {
+  const { listSyncTasks, createSyncTask, updateSyncTask, deleteSyncTask, runSyncTask,
+    listSyncConfigs, listTaskExecutions, listBackupConfigsNames, stopBackup,
+    deleteTaskExecutionLogs, listFileBackupConfigsNames, stopFileBackup, download } = useSyncApi();
+  const { message, modal } = App.useApp();
+  const saveFile = (url: string, name: string) => download(url, name).catch(() => { message.error('文件下载失败'); });
   const [tasks, setTasks] = useState<SyncTask[]>([]);
   const [configs, setConfigs] = useState<SyncConfig[]>([]);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -41,7 +42,6 @@ const TaskManager: React.FC = () => {
   const [logTaskType, setLogTaskType] = useState<string>('');
   const [logLoading, setLogLoading] = useState(false);
   const [stoppingId, setStoppingId] = useState<number | null>(null);
-  const [selectedKeys, setSelectedKeys] = useState<number[]>([]);
   const [logSelectedKeys, setLogSelectedKeys] = useState<number[]>([]);
   const logTimer = useRef<any>(null);
 
@@ -202,30 +202,9 @@ const TaskManager: React.FC = () => {
     loadAll();
   };
 
-  const handleBatchDelete = async () => {
-    if (selectedKeys.length === 0) return;
-    Modal.confirm({
-      title: `确定删除选中的 ${selectedKeys.length} 条定时任务？`,
-      content: '删除后无法恢复',
-      okText: '确定删除',
-      okType: 'danger',
-      cancelText: '取消',
-      onOk: async () => {
-        let errCount = 0;
-        for (const id of selectedKeys) {
-          try { await deleteSyncTask(id); } catch { errCount++; }
-        }
-        if (errCount > 0) message.warning(`已删除 ${selectedKeys.length - errCount} 条，${errCount} 条失败`);
-        else message.success(`成功删除 ${selectedKeys.length} 条定时任务`);
-        setSelectedKeys([]);
-        loadAll();
-      },
-    });
-  };
-
   const handleBatchDeleteLog = async () => {
     if (logSelectedKeys.length === 0) return;
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${logSelectedKeys.length} 条执行日志？`,
       content: '删除后无法恢复',
       okText: '确定删除',
@@ -564,7 +543,7 @@ const TaskManager: React.FC = () => {
     { title: '失败日志', key: 'log', width: 100, className: 'table-action-column',
       render: (_: any, r: TaskExecutionLog) => r.log_filename ? (
         <Button size="small" icon={<DownloadOutlined />}
-          href={'/api/logs/' + r.log_filename} target="_blank">下载</Button>
+          onClick={() => saveFile('/logs/' + encodeURIComponent(r.log_filename!), r.log_filename!)}>下载</Button>
       ) : '-',
     },
     ...(logTaskType === 'backup' ? [{ title: '备份文件', key: 'backupFile', width: 80,
@@ -576,8 +555,7 @@ const TaskManager: React.FC = () => {
             {files.map((f, i) => (
               <Tooltip key={i} title={f} placement="top">
                 <Button type="link" size="small" icon={<DownloadOutlined />}
-                  href={'/api/backup-logs/by-file/' + encodeURIComponent(f)}
-                  target="_blank" />
+                  onClick={() => saveFile('/backup-logs/by-file/' + encodeURIComponent(f), f)} />
               </Tooltip>
             ))}
           </Space>
@@ -930,8 +908,7 @@ const TaskManager: React.FC = () => {
                       {files.map((f, i) => (
                         <Tooltip key={i} title={f} placement="top">
                           <Button type="link" size="small" icon={<DownloadOutlined />} style={{ padding: '0 4px' }}
-                            href={'/api/backup-logs/by-file/' + encodeURIComponent(f)}
-                            target="_blank" />
+                            onClick={() => saveFile('/backup-logs/by-file/' + encodeURIComponent(f), f)} />
                         </Tooltip>
                       ))}
                     </div>
@@ -981,7 +958,7 @@ const TaskManager: React.FC = () => {
                         </div>
                         {r.log_filename && (
                           <Button size="small" type="primary" ghost icon={<DownloadOutlined />} style={{ height: 22, fontSize: 11, display: 'flex', alignItems: 'center', gap: 2 }}
-                            href={'/api/logs/' + r.log_filename} target="_blank">
+                            onClick={() => saveFile('/logs/' + encodeURIComponent(r.log_filename!), r.log_filename!)}>
                             下载失败日志
                           </Button>
                         )}

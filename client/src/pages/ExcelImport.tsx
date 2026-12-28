@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert, Button, Card, Checkbox, Col, Divider, Empty, Form, Progress, Row, Select, Space,
-  Table, Tag, Typography, Upload, message,
+  Table, Tag, Typography, Upload, App,
 } from 'antd';
 import {
   CheckCircleOutlined, DatabaseOutlined, DownloadOutlined, FileExcelOutlined,
@@ -9,9 +9,7 @@ import {
 } from '@ant-design/icons';
 import type { UploadProps } from 'antd';
 import * as XLSX from 'xlsx';
-import {
-  listPgColumnsInSource, listPgSources, listPgTablesInSource, runExcelImport,
-} from '../api';
+import { useSyncApi } from '../api';
 import type { PgDatasource, ExcelImportMapping } from '../api';
 
 const { Text } = Typography;
@@ -45,6 +43,9 @@ const isBlankRow = (row: Record<string, any>) =>
   Object.values(row).every(value => value === null || value === undefined || String(value).trim() === '');
 
 const ExcelImport: React.FC = () => {
+  const { listPgColumnsInSource, listPgSources, listPgTablesInSource, runExcelImport, download } = useSyncApi();
+  const { message } = App.useApp();
+  const saveFile = (url: string, name: string) => download(url, name).catch(() => { message.error('文件下载失败'); });
   const [form] = Form.useForm();
   const [pgSources, setPgSources] = useState<PgDatasource[]>([]);
   const [pgTables, setPgTables] = useState<string[]>([]);
@@ -401,7 +402,7 @@ const ExcelImport: React.FC = () => {
                 <Space direction="vertical">
                   <Text>总行数: {importResult.total}</Text>
                   {importResult.logFilename && (
-                    <Button size="small" icon={<DownloadOutlined />} href={'/api/logs/' + importResult.logFilename} target="_blank">
+                    <Button size="small" icon={<DownloadOutlined />} onClick={() => saveFile('/logs/' + encodeURIComponent(importResult.logFilename!), importResult.logFilename!)}>
                       下载失败日志
                     </Button>
                   )}
