@@ -1,3 +1,4 @@
+import { instance, instanceGuard } from './instance';
 import Koa from 'koa';
 import bodyParser from 'koa-bodyparser';
 import cors from 'koa-cors';
@@ -23,17 +24,18 @@ process.on('uncaughtException', (err) => { void handleFatalError('未捕获异�
 process.on('unhandledRejection', (reason) => { void handleFatalError('未处理的 Promise 拒绝', reason); });
 
 const app = new Koa();
-const PORT = process.env.PORT || 3001;
+const PORT = Number(process.env.PORT || 3001);
 
 // 生产环境：serve 前端静态文件
 const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
 const isProduction = process.env.NODE_ENV === 'production';
 
-app.use(cors({ origin: '*' }));
+if (instance) app.use(instanceGuard);
+else app.use(cors({ origin: '*' }));
 app.use(bodyParser({ jsonLimit: '50mb', formLimit: '50mb', textLimit: '50mb' }));
 
 // 生产环境：先尝试作为静态文件请求处理
-if (isProduction && fs.existsSync(CLIENT_DIST)) {
+if (!instance && isProduction && fs.existsSync(CLIENT_DIST)) {
   const mimeMap: Record<string, string> = {
     '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
     '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg',
@@ -72,6 +74,15 @@ async function start() {
   await initDb();
   // 每天清理一次过期日志（initDb 启动时已清理过一次）
   setInterval(() => cleanupOldLogs(), 24 * 60 * 60 * 1000);
+  if (instance) {
+    const server = app.listen(PORT, '127.0.0.1', () => {
+      const address = server.address();
+      if (address && typeof address === 'object') {
+        console.log('[Data-Sync] ' + instance + ' http://127.0.0.1:' + address.port);
+      }
+    });
+    return;
+  }
   app.listen(PORT, () => {
     if (isProduction) {
       console.log('OK 数据同步服务已启动 (production): http://0.0.0.0:' + PORT);

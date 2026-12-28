@@ -12,6 +12,7 @@ logs/
 server/data/
 config-backups/
 *.db
+angular/*.tgz
 
 
 # 工具工作目录

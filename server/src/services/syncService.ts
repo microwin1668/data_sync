@@ -1,3 +1,4 @@
+import { instance } from '../instance';
 import axios from 'axios';
 import { Pool } from 'pg';
 import { getSyncConfig, getRemoteTable, listPgDatasources, getConfig } from '../db/sqlite';
@@ -467,6 +468,7 @@ function transformerFunc(val: any, t: { methods: string; value?: string; mapping
     case 'static': return t.value ?? val;
     case 'mapping': return t.mapping?.[String(val)] ?? val;
     case 'custom':
+      if (instance) throw new Error('嵌入模式不支持自定义脚本，请改用内置转换');
       if (!t.customCode) return val;
       try {
         const fn = new Function('val', 'type', t.customCode);

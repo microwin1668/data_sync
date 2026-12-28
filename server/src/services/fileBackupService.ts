@@ -1,3 +1,4 @@
+import { snapshotDirFor } from '../instance';
 import { spawn, execSync, ChildProcess } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -446,7 +447,9 @@ export async function runFileBackup(cfg: FileBackupConfig, notify: boolean = fal
 
   const now = new Date();
   const dateStr = todayStr(now);
-  const localDir = cfg.local_dir.trim();
+  let localDir: string;
+  try { localDir = snapshotDirFor(cfg.local_dir.trim()); }
+  catch { await failRun('快照目录必须位于当前同步实例内'); return; }
   const snapshotDir = path.join(localDir, dateStr);
   try {
     fs.mkdirSync(snapshotDir, { recursive: true });

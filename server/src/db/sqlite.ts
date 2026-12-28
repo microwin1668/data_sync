@@ -1,8 +1,8 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import { dataDir as DB_DIR } from '../instance';
 
-const DB_DIR = path.resolve(__dirname, '../../data');
 const DB_PATH = path.join(DB_DIR, 'config.db');
 
 // 日志保留策略:任务执行日志保留 30 天,备份日志保留 90 天,文件备份日志保留 90 天
@@ -41,6 +41,7 @@ export async function initDb(): Promise<Database.Database> {
     "secret TEXT DEFAULT ''," +
     "token_url TEXT DEFAULT ''," +
     "access_token TEXT DEFAULT ''," +
+    "auth_password TEXT DEFAULT ''," +
     "data_api_url TEXT DEFAULT ''," +
     "table_name TEXT DEFAULT ''," +
     "pg_host TEXT DEFAULT ''," +

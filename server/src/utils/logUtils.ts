@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-
-const LOG_DIR = path.resolve(__dirname, '../../logs');
+import { logDir as LOG_DIR } from '../instance';
 
 // 确保日志目录存在
 export function ensureLogDir(): string {

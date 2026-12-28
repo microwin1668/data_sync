@@ -1,5 +1,7 @@
 # Data-Sync: Data Synchronization & Automated Backup System
 
+Angular 17 管理后台可使用 [@microwin168/data-sync 组件与独立实例接入指南](angular/README.md)。其中包含 practice 的路由、开发代理、打包与启动示例。
+
 Data-Sync is a robust, production-ready, full-stack data synchronization and automated database backup management system. It is designed to dynamically synchronize remote HTTP API data to local or remote PostgreSQL databases, featuring integrated scheduled task management and real-time monitored PostgreSQL backups with a comprehensive visual dashboard.
 
 ---

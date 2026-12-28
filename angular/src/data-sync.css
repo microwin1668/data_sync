@@ -1,0 +1,18 @@
+:host { display: block; min-width: 0; color: #17233d; font-size: 14px; }
+section { min-width: 0; }
+header, nav { display: flex; align-items: center; background: white; padding: 0 20px; }
+header { padding-top: 16px; gap: 12px; border-radius: 6px 6px 0 0; }
+h2 { margin: 0; color: inherit; font-size: 18px; font-weight: 600; line-height: 28px; }
+.instance { display: inline-flex; gap: 6px; align-items: center; color: #576780; font-size: 13px; }
+.instance::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #a4afbd; }
+.instance.online::before { background: #35a36b; }
+nav { overflow-x: auto; gap: 22px; border-bottom: 1px solid #e6ebf2; }
+button { font: inherit; background: transparent; color: #1677ff; border: 0; cursor: pointer; }
+nav button { flex: none; padding: 14px 0 12px; color: #465267; border-bottom: 2px solid transparent; }
+nav button:hover, nav button[aria-current] { color: #1677ff; border-color: currentColor; }
+.notice { padding: 36px 12px; text-align: center; background: #fff; color: #59677a; }
+.panel { margin-top: 14px; min-width: 0; overflow-x: auto; }
+@media (max-width: 767px) {
+  header, nav { padding-inline: 12px; }
+  nav { gap: 16px; }
+}

@@ -1,18 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Card, Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm, Tag, Typography, Spin, Row, Col, Divider, Checkbox, Tooltip, Progress, Collapse, AutoComplete
+  Card, Table, Button, Space, Modal, Form, Input, Select, App, Popconfirm, Tag, Typography, Spin, Row, Col, Divider, Checkbox, Tooltip, Progress, Collapse, AutoComplete
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SwapOutlined, DownloadOutlined,
   EyeOutlined, ImportOutlined, QuestionCircleOutlined, StopOutlined, ReloadOutlined, DatabaseOutlined,
   ThunderboltOutlined, CloseOutlined, ClearOutlined, CopyOutlined, KeyOutlined,
 } from '@ant-design/icons';
-import {
-  listSyncConfigs, createSyncConfig, updateSyncConfig, deleteSyncConfig,
-  previewSyncData, importSyncData, importSyncDataStream, importCancelStream,
-  listRemoteTables, listPgSources, listPgTablesInSource, listPgColumnsInSource, getRemoteTableFields, fetchRemoteData,
-  getPgSourceDatabases, listTokenConfigs,
-} from '../api';
+import { useSyncApi } from '../api';
 import type { SyncConfig, RemoteTable, PgDatasource, TokenConfigInfo } from '../api';
 import JsonTreeViewer from '../components/JsonTreeViewer';
 import ConditionBuilder from "../components/ConditionBuilder";
@@ -52,6 +47,12 @@ const newField = (): FieldMapping => ({
 });
 
 const DataSync: React.FC = () => {
+  const { listSyncConfigs, createSyncConfig, updateSyncConfig, deleteSyncConfig,
+    previewSyncData, importSyncDataStream, importCancelStream, listRemoteTables, listPgSources,
+    listPgTablesInSource, listPgColumnsInSource, getRemoteTableFields, fetchRemoteData,
+    getPgSourceDatabases, listTokenConfigs, embedded, download } = useSyncApi();
+  const { message, modal } = App.useApp();
+  const saveFile = (url: string, name: string) => download(url, name).catch(() => { message.error('文件下载失败'); });
   const [configs, setConfigs] = useState<SyncConfig[]>([]);
   const [loading, setLoading] = useState(false);
   const [remoteTables, setRemoteTables] = useState<RemoteTable[]>([]);
@@ -105,6 +106,7 @@ const DataSync: React.FC = () => {
   const [previewing, setPreviewing] = useState(false);
   const [importing, setImporting] = useState<number | null>(null);
   const closeImportStream = React.useRef<(() => void) | null>(null);
+  useEffect(() => () => closeImportStream.current?.(), []);
   const [editPreviewData, setEditPreviewData] = useState<any>(null);
   const [editPreviewLoading, setEditPreviewLoading] = useState(false);  const defaultQuery: QueryParams = {
     conditions: [], logic: "and", page: 1, perPage: 200, orderField: "", orderDir: "asc",
@@ -123,7 +125,7 @@ const DataSync: React.FC = () => {
 
     const [importResult, setImportResult] = useState('');
   const [importProgressOpen, setImportProgressOpen] = useState(false);
-  const [importProgress, setImportProgress] = useState({ total: 0, imported: 0, success: 0, error: 0, page: 0, maxPage: 0, done: false, failedRecords: [], msg: "", logFilename: "" });
+  const [importProgress, setImportProgress] = useState({ total: 0, imported: 0, success: 0, error: 0, page: 0, maxPage: 0, done: false, failedRecords: [] as { data: Record<string, unknown>; reason: string }[], msg: "", logFilename: "" });
   const [selectedKeys, setSelectedKeys] = useState<number[]>([]);
   useEffect(() => { loadAll(); }, []);
 
@@ -522,6 +524,10 @@ const DataSync: React.FC = () => {
   });
 
   const handleSave = async () => {
+    if (embedded && fields.some(f => f.transformer === 'custom')) {
+      message.error('嵌入模式不支持自定义脚本，请改用内置转换');
+      return;
+    }
     let values: any;
     try {
       values = await form.validateFields();
@@ -549,7 +555,7 @@ const DataSync: React.FC = () => {
     };
     // 没有任何有效字段映射(源字段+目标字段都填了)时,二次确认后才能保存
     if (!fields.some(f => f.srcField && f.distField)) {
-      Modal.confirm({
+      modal.confirm({
         title: '尚未配置字段映射',
         icon: <QuestionCircleOutlined style={{ color: '#faad14' }} />,
         content: '当前没有任何有效的字段映射(源字段和目标字段都未填写),导入时将无法同步数据。确定仍要保存该配置吗?',
@@ -562,7 +568,7 @@ const DataSync: React.FC = () => {
     }
     // 有映射但没勾选任何主键时,二次确认(upsert 依赖主键定位记录)
     if (!fields.some(f => f.isPk && f.srcField && f.distField)) {
-      Modal.confirm({
+      modal.confirm({
         title: '尚未勾选主键',
         icon: <QuestionCircleOutlined style={{ color: '#faad14' }} />,
         content: '字段映射中没有任何一行勾选主键。主键用于 upsert 的 ON CONFLICT 冲突定位,不设置可能导致重复插入数据。确定仍要保存该配置吗?',
@@ -580,7 +586,7 @@ const DataSync: React.FC = () => {
 
   const handleBatchDelete = async () => {
     if (selectedKeys.length === 0) return;
-    Modal.confirm({
+    modal.confirm({
       title: `确定删除选中的 ${selectedKeys.length} 条导入配置？`,
       content: '删除后无法恢复',
       okText: '确定删除',
@@ -618,6 +624,7 @@ const DataSync: React.FC = () => {
           if (!t) return val;
           switch (t.methods) {
             case 'custom':
+              if (embedded) return val;
               try { const fn = new Function("val", "type", t.customCode || "return val;"); return fn(val, type); } catch { return val; }
             case 'mapping': return t.mapping?.[String(val)] ?? val;
             case 'static': return t.value ?? val;
@@ -713,7 +720,7 @@ const DataSync: React.FC = () => {
   const handleImport = (id: number) => {
     const cfg = configs.find(c => c.id === id);
     if (!cfg) { message.error('未找到该配置'); return; }
-    Modal.confirm({
+    modal.confirm({
       title: '确认执行导入?',
       icon: <QuestionCircleOutlined style={{ color: '#faad14' }} />,
       content: (
@@ -974,8 +981,7 @@ const DataSync: React.FC = () => {
                 <>
                   {importProgress.logFilename ? (
                     <Button icon={<DownloadOutlined />} block type="primary"
-                      href={"/api/logs/" + importProgress.logFilename}
-                      target="_blank">
+                      onClick={() => saveFile('/logs/' + encodeURIComponent(importProgress.logFilename!), importProgress.logFilename!)}>
                       下载失败日志 ({importProgress.error} 条)
                     </Button>
                   ) : (
@@ -1023,7 +1029,7 @@ const DataSync: React.FC = () => {
 
       {/* 编辑弹窗 */}
       <Modal title={editingId ? '编辑导入配置' : '新增导入配置'} open={editOpen}
-        onOk={handleSave} onCancel={() => setEditOpen(false)} okText="保存" cancelText="取消"
+        confirmLoading={saving} onOk={handleSave} onCancel={() => setEditOpen(false)} okText="保存" cancelText="取消"
         width="90%" style={{ top: 20 }}
       >
         {/* 顶部基础信息表单限宽保持紧凑,字段映射/查询条件区使用弹窗全部宽度 */}
@@ -1252,7 +1258,7 @@ const DataSync: React.FC = () => {
                       <span style={{ fontSize: 12, color: '#8c8c8c', display: 'block', marginBottom: 2 }}>转换器:</span>
                       <Select size="small" style={{ width: '100%' }} value={f.transformer}
                         onChange={val => updateField(f.key, { transformer: val })}
-                        options={TRANSFORM_OPTIONS} />
+                        options={embedded ? TRANSFORM_OPTIONS.filter(t => t.value !== 'custom') : TRANSFORM_OPTIONS} />
                     </div>
                   </Col>
                 </Row>
@@ -1310,7 +1316,7 @@ const DataSync: React.FC = () => {
                 <Col span={2}>
                   <Select size="small" style={{ width: '100%' }} value={f.transformer}
                     onChange={val => updateField(f.key, { transformer: val })}
-                    options={TRANSFORM_OPTIONS} />
+                    options={embedded ? TRANSFORM_OPTIONS.filter(t => t.value !== 'custom') : TRANSFORM_OPTIONS} />
                 </Col>
                 <Col span={1} style={{ textAlign: 'center' }}>
                   <Tooltip title="主键">
@@ -1426,9 +1432,8 @@ const DataSync: React.FC = () => {
           <Form.Item label="目标表" name="target_table" rules={[{ required: true, message: '请选择或输入目标表名' }]}
             extra="默认与原配置同名;可直接输入,或从目标库的表中选择">
             <AutoComplete
-              placeholder="选择或输入目标表名"
+              placeholder={copyLoadingTables ? "正在读取数据表…" : "选择或输入目标表名"}
               options={copyTables.map(t => ({ value: t }))}
-              loading={copyLoadingTables}
               filterOption={(input, option) =>
                 String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())
               } />

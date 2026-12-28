@@ -1,3 +1,4 @@
+import { backupDirFor, backupFile } from '../instance';
 import { spawn, execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -440,7 +441,7 @@ function spawnPgDump(
     const dateStr = `${now.getFullYear()}${pad2(now.getMonth()+1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
     const ext = format === 'sql' ? 'sql' : 'dump';
     const filename = `${dbName}_${dateStr}.${ext}`;
-    const filepath = path.join(backupDir, filename);
+    const filepath = backupFile(backupDir, filename);
 
     const env = { ...process.env, PGPASSWORD: src.password };
     const fmtArg = format === 'sql' ? 'p' : 'c';
@@ -626,7 +627,7 @@ export async function runBackup(cfg: any, notify: boolean = false): Promise<void
     const src = sources.find(s => s.id === cfg.pg_source_id);
     if (!src) throw new Error('未找到 PG 数据源 #' + cfg.pg_source_id);
 
-    const backupDir = cfg.backup_dir || path.resolve(process.cwd(), 'backups');
+    const backupDir = backupDirFor(cfg.backup_dir);
     if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
 
     const now = new Date();
